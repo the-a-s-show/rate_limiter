@@ -1,0 +1,25 @@
+{
+  "name": "rate-limiter-service",
+  "version": "1.0.0",
+  "description": "API Rate Limiter implementing various algorithms from scratch up to Redis distributed rate limiting",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test:step1": "node scripts/test-step1.js",
+    "test:step2": "node scripts/test-step2.js",
+    "test:step3": "node scripts/test-step3.js",
+    "test:step4": "node scripts/test-step4.js",
+    "test:step5": "node scripts/test-step5.js",
+    "test:step6": "node scripts/test-step6.js"
+  },
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "express": "^4.21.2",
+    "ioredis": "^6.0.0"
+  },
+  "devDependencies": {
+    "autocannon": "^7.15.0"
+  }
+}
