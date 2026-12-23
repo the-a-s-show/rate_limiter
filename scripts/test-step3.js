@@ -28,6 +28,10 @@ async function runTests() {
     // ----------------------------------------------------
     // Scenario A: Burst & Block within same window
     // ----------------------------------------------------
+    // Start in a new window if this one is about to end, so the burst can't be split across two
+    const msLeftInWindow = windowSizeInSeconds * 1000 - (Date.now() % (windowSizeInSeconds * 1000));
+    if (msLeftInWindow < 1000) await sleep(msLeftInWindow + 50);
+
     console.log(`Scenario A: Bursting ${maxRequests} requests inside current window...`);
     for (let i = 1; i <= maxRequests; i++) {
       const res = await fetch(`${baseUrl}/limited`);
