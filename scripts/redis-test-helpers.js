@@ -77,6 +77,7 @@ export async function startStep6Server(port, redisPort, env = {}) {
       REDIS_HOST: '127.0.0.1',
       REDIS_PORT: String(redisPort),
       REDIS_PASSWORD: '',
+      REDIS_FAILURE_MODE: '',
       TRUST_PROXY: '',
       RATE_LIMIT_MAX: '20',
       RATE_LIMIT_WINDOW_SECONDS: '10',

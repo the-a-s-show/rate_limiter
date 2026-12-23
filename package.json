@@ -8,6 +8,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "demo:race": "node scripts/demo-race.js",
     "test": "node --test --test-concurrency=2 --test-timeout=120000 scripts/test-*.js",
     "test:step1": "node scripts/test-step1.js",
     "test:step2": "node scripts/test-step2.js",
@@ -20,6 +21,7 @@
     "test:memory-cap": "node scripts/test-memory-cap.js",
     "test:options": "node scripts/test-options.js",
     "test:redis-clock": "node scripts/test-redis-clock.js",
+    "test:redis-fail-open": "node scripts/test-redis-fail-open.js",
     "test:redis-keys": "node scripts/test-redis-keys.js",
     "test:retry-after": "node scripts/test-retry-after.js",
     "test:redis-outage": "node scripts/test-redis-outage.js"

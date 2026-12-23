@@ -118,14 +118,20 @@ This server uses the same [settings](#configuration) as the default one, but all
 | `REDIS_HOST` | `127.0.0.1` | |
 | `REDIS_PORT` | `6379` | |
 | `REDIS_PASSWORD` | none | |
+| `REDIS_FAILURE_MODE` | `open` | What to do when Redis is down: `open` or `memory` (see below) |
 
 If you copy `.env.example`, replace its placeholder `REDIS_URL` or delete that line.
 
 **Limiter names.** Limiters with the same `name` share counts. Use the same name on every server, and a different one for each separate limit.
 
-**When Redis is down.** Each server switches to its own in-memory limit with the same settings, then returns to the shared one when Redis is back. During an outage, a client could therefore use up to the full limit on every server. If Redis is connected but not answering, requests to `/limited` take up to about half a second longer.
+**When Redis is down.** `REDIS_FAILURE_MODE` decides what happens to requests until Redis is back:
 
-**Clocks.** Windows are based on Redis's clock, so your servers' clocks don't have to agree. This needs Redis 5 or later. Only the in-memory limits used during an outage rely on each server's own clock.
+- `open` (default): every request is allowed, so the API stays up but **isn't rate limited**.
+- `memory`: each server applies its own in-memory limit with the same settings. A client could use up to the full limit on every server.
+
+In your own code, use the `onRedisFailure` option. If Redis is connected but not answering, requests to `/limited` take up to about half a second longer in either mode.
+
+**Clocks.** Windows are based on Redis's clock, so your servers' clocks don't have to agree. This needs Redis 5 or later. Only the `memory` mode's limits rely on each server's own clock.
 
 **Redis Cluster.** Pass your own `Redis.Cluster` client as `redisClient`. Give it short timeouts and turn off its offline queue; otherwise requests can hang while the cluster is down.
 

@@ -40,5 +40,6 @@ expectRejected('tokenBucket', createTokenBucketLimiter, 'maxClients', notPositiv
 expectRejected('tokenBucket', createTokenBucketLimiter, 'refillRate', notPositive);
 
 expectRejected('redis', createRedis, 'name', [undefined, '', 'a:b', '{a}', 5]);
+expectRejected('redis', createRedis, 'onRedisFailure', ['closed', '', true]);
 
 console.log('✅ All limiters reject invalid options');

@@ -1,4 +1,4 @@
-// Tests that server-step6.js answers quickly and still limits (in memory) while Redis is down or frozen,
+// Tests REDIS_FAILURE_MODE=memory: server-step6.js answers quickly and still limits (in memory) while Redis is down or frozen,
 // and goes back to counting in Redis afterwards.
 // Needs the redis-server binary. Starts its own throwaway Redis; never touches the one in .env.
 import assert from 'node:assert/strict';
@@ -50,7 +50,7 @@ async function expectRedisCounting(label) {
 
 try {
   // Start the app while Redis is down
-  app = await startStep6Server(port, redisPort);
+  app = await startStep6Server(port, redisPort, { REDIS_FAILURE_MODE: 'memory' });
   await expectFallback('Redis down at startup', 400, LIMIT);
 
   redis = await startRedis(redisPort);

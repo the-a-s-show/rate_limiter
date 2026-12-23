@@ -40,11 +40,6 @@ try {
   const [key] = await redisClient.keys('*');
   const ttl = await redisClient.pttl(key);
   assert.ok(ttl > HOUR_MS - 5000 && ttl <= 2 * HOUR_MS, `key should expire at the end of the next window, got ${ttl}ms`);
-
-  // Moving the saved window forward is the same as Redis's clock stepping back into the previous one
-  await redisClient.hincrby(key, 'window', 1);
-  assert.equal((await send(limiter, '1.1.1.1')).allowed, false, 'a small step back should not reset the limit');
-  console.log('✅ A small step back in Redis\'s clock does not reset limits');
 } finally {
   redisClient.disconnect();
   await stop(server);

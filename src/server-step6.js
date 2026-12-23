@@ -8,6 +8,8 @@ const PORT = process.env.PORT || 3000;
 const maxRequests = readPositiveInt('RATE_LIMIT_MAX', 20);
 const windowSizeInSeconds = readPositiveInt('RATE_LIMIT_WINDOW_SECONDS', 10);
 
+const onRedisFailure = process.env.REDIS_FAILURE_MODE?.trim() || 'open';
+
 const STARTUP_WAIT_MS = 2000;
 
 const redis = createRedisClient();
@@ -24,14 +26,16 @@ const redisLimiter = createRedisSlidingWindowCounter({
   name: 'limited',
   windowSizeInSeconds,
   maxRequests,
+  onRedisFailure,
   redisClient: redis
 });
 
 const app = createApp(redisLimiter);
 
-// Limits aren't shared between servers until Redis is ready, so give it a moment before accepting traffic
+// Shared limits don't apply until Redis is ready, so give it a moment before accepting traffic
 if (!(await waitForRedis(redis, STARTUP_WAIT_MS))) {
-  console.warn(`[Server PORT ${PORT}] Redis is not available; using this server's own in-memory limits until it connects.`);
+  const effect = onRedisFailure === 'open' ? '/limited is NOT rate limited' : "using this server's own in-memory limits";
+  console.warn(`[Server PORT ${PORT}] Redis is not available; ${effect} until it connects.`);
 }
 
 const server = app.listen(PORT, () => {
