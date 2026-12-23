@@ -1,6 +1,6 @@
 import { getClientKey } from '../clientKey.js';
 import { createRedisClient } from '../redisClient.js';
-import { createSlidingWindowCounterLimiter } from './slidingWindowCounter.js';
+import { createSlidingWindowCounterLimiter, getRetryAfterSeconds } from './slidingWindowCounter.js';
 
 /**
  * Distributed Sliding Window Counter Rate Limiter Middleware (Redis-backed)
@@ -29,8 +29,7 @@ local previousCount = tonumber(redis.call('GET', previousKey) or '0')
 local estimatedTotalCount = currentCount + (previousCount * weight)
 
 if estimatedTotalCount >= maxRequests then
-    local remaining = 0
-    return {0, remaining, tostring(estimatedTotalCount)}
+    return {0, 0, currentCount, previousCount}
 else
     local newCurrentCount = redis.call('INCR', currentKey)
     if newCurrentCount == 1 then
@@ -39,7 +38,7 @@ else
     local newEstimatedTotalCount = newCurrentCount + (previousCount * weight)
     local remaining = math.floor(maxRequests - newEstimatedTotalCount)
     if remaining < 0 then remaining = 0 end
-    return {1, remaining, tostring(newEstimatedTotalCount)}
+    return {1, remaining, newCurrentCount, previousCount}
 end
 `;
 
@@ -92,14 +91,15 @@ export function createRedisSlidingWindowCounter(options = {}) {
       const previousKey = `rl:${ip}:${previousWindowIndex}`;
 
       const currentWindowStartTime = currentWindowIndex * windowSizeMs;
-      const timeElapsedPercentage = (now - currentWindowStartTime) / windowSizeMs;
+      const elapsedMs = now - currentWindowStartTime;
+      const timeElapsedPercentage = elapsedMs / windowSizeMs;
       const previousWindowWeight = 1 - timeElapsedPercentage;
 
       // TTL in seconds for Redis key expiration (keep for 2 windows)
       const keyTtlInSeconds = windowSizeInSeconds * 2;
 
       // Execute atomic Lua script in Redis
-      const [allowed, remaining, estimatedTotalCountStr] = await redis.slidingWindowCounter(
+      const [allowed, remaining, currentCount, previousCount] = await redis.slidingWindowCounter(
         currentKey,
         previousKey,
         maxRequests,
@@ -115,8 +115,7 @@ export function createRedisSlidingWindowCounter(options = {}) {
       res.setHeader('X-RateLimit-Reset', resetTimestampSec);
 
       if (allowed === 0) {
-        const retryAfterSec = Math.ceil((resetTimestampMs - now) / 1000);
-        res.setHeader('Retry-After', Math.max(1, retryAfterSec));
+        res.setHeader('Retry-After', getRetryAfterSeconds({ currentCount, previousCount, maxRequests, windowSizeMs, elapsedMs }));
 
         return res.status(429).json({
           error: 'Too Many Requests'

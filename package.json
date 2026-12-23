@@ -15,6 +15,7 @@
     "test:step5": "node scripts/test-step5.js",
     "test:step6": "node scripts/test-step6.js",
     "test:server": "node scripts/test-server.js",
+    "test:retry-after": "node scripts/test-retry-after.js",
     "test:redis-outage": "node scripts/test-redis-outage.js"
   },
   "dependencies": {

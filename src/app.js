@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http';
 import express from 'express';
 import { parseTrustProxy } from './config.js';
 
@@ -43,6 +44,17 @@ export function createApp(rateLimiterMiddleware = null, options = {}) {
   });
 
   app.get('/limited', ...limitedHandlers);
+
+  // Express's default error page includes the stack trace unless NODE_ENV is "production"
+  app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+
+    const status = err.status >= 400 && err.status < 600 ? err.status : 500;
+    if (status >= 500) console.error('Unhandled request error:', err);
+
+    const error = err.type === 'entity.parse.failed' ? 'Invalid JSON' : STATUS_CODES[status] || 'Error';
+    res.status(status).json({ error });
+  });
 
   return app;
 }

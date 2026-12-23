@@ -12,6 +12,31 @@ import { getClientKey } from '../clientKey.js';
  */
 
 /**
+ * Seconds until a blocked client's next request would be allowed, if it sends nothing in between.
+ * Requests are allowed while currentCount + previousCount * (1 - elapsed / window) < maxRequests.
+ *
+ * @param {Object} state
+ * @param {number} state.currentCount - Requests counted in the current window.
+ * @param {number} state.previousCount - Requests counted in the previous window.
+ * @param {number} state.maxRequests
+ * @param {number} state.windowSizeMs
+ * @param {number} state.elapsedMs - Time since the current window started.
+ * @returns {number} Whole seconds, at least 1
+ */
+export function getRetryAfterSeconds({ currentCount, previousCount, maxRequests, windowSizeMs, elapsedMs }) {
+  let waitMs;
+  if (currentCount < maxRequests) {
+    // Room appears within this window, once the previous window's weight has dropped far enough
+    waitMs = windowSizeMs * (1 - (maxRequests - currentCount) / previousCount) - elapsedMs;
+  } else {
+    // The current window is full: wait for it to become the previous one and, if over the limit, to fade
+    waitMs = windowSizeMs - elapsedMs + windowSizeMs * (1 - maxRequests / currentCount);
+  }
+  // Floor + 1 rather than ceil, because at exactly waitMs the client is still at the limit
+  return Math.max(1, Math.floor(waitMs / 1000) + 1);
+}
+
+/**
  * Creates a Sliding Window Counter rate limiter middleware.
  * 
  * @param {Object} [options]
@@ -72,12 +97,18 @@ export function createSlidingWindowCounterLimiter(options = {}) {
     const resetTimestampSec = Math.ceil(resetTimestampMs / 1000);
 
     if (estimatedTotalCount >= maxRequests) {
-      const retryAfterSec = Math.ceil((resetTimestampMs - now) / 1000);
+      const retryAfterSec = getRetryAfterSeconds({
+        currentCount: currentWindowCount,
+        previousCount: previousWindowCount,
+        maxRequests,
+        windowSizeMs,
+        elapsedMs: timeElapsedInCurrentWindow
+      });
 
       res.setHeader('X-RateLimit-Limit', maxRequests);
       res.setHeader('X-RateLimit-Remaining', 0);
       res.setHeader('X-RateLimit-Reset', resetTimestampSec);
-      res.setHeader('Retry-After', Math.max(1, retryAfterSec));
+      res.setHeader('Retry-After', retryAfterSec);
 
       return res.status(429).json({
         error: 'Too Many Requests'

@@ -50,7 +50,7 @@ function fakeRedis() {
     async slidingWindowCounter(key, _previousKey, max) {
       const count = (counts.get(key) || 0) + 1;
       counts.set(key, count);
-      return [count <= max ? 1 : 0, Math.max(0, max - count), String(count)];
+      return [count <= max ? 1 : 0, Math.max(0, max - count), count, 0];
     }
   };
 }
@@ -75,6 +75,29 @@ for (const [name, create] of Object.entries(limiters)) {
   });
   console.log(`✅ ${name}: ignores spoofed IPs, separates clients behind a trusted proxy`);
 }
+
+async function expectError(url, options, status, error) {
+  const res = await fetch(url, options);
+  assert.equal(res.status, status);
+  assert.deepEqual(await res.json(), { error });
+}
+
+const logged = [];
+const consoleError = console.error;
+console.error = (...args) => logged.push(args);
+try {
+  await withApp((req, res, next) => next(new Error('secret detail')), false, async url => {
+    const post = body => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    await expectError(`${url}/limited`, post('{bad'), 400, 'Invalid JSON');
+    await expectError(`${url}/limited`, post(JSON.stringify('x'.repeat(200 * 1024))), 413, 'Payload Too Large');
+    assert.equal(logged.length, 0, 'client mistakes should not be logged');
+    await expectError(`${url}/limited`, {}, 500, 'Internal Server Error');
+    assert.equal(logged.length, 1, 'server errors should be logged');
+  });
+} finally {
+  console.error = consoleError;
+}
+console.log('✅ errors: returned as JSON without stack traces');
 
 const { child, getOutput } = startServer({});
 try {
