@@ -30,11 +30,13 @@ for (const [label, create] of Object.entries(windowLimiters)) {
   create({ maxRequests: 1, windowSizeInSeconds: 1 });
   expectRejected(label, create, 'maxRequests', notPositiveInteger);
   expectRejected(label, create, 'windowSizeInSeconds', notPositiveInteger);
+  expectRejected(label, create, 'maxClients', notPositiveInteger);
 }
 
 createTokenBucketLimiter();
 createTokenBucketLimiter({ capacity: 1, refillRate: 0.5 });
 expectRejected('tokenBucket', createTokenBucketLimiter, 'capacity', notPositiveInteger);
+expectRejected('tokenBucket', createTokenBucketLimiter, 'maxClients', notPositiveInteger);
 expectRejected('tokenBucket', createTokenBucketLimiter, 'refillRate', notPositive);
 
 expectRejected('redis', createRedis, 'name', [undefined, '', 'a:b', '{a}', 5]);

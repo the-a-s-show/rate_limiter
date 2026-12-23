@@ -53,6 +53,7 @@ end
  * @param {number} [options.maxRequests=60] - Maximum requests allowed per sliding window.
  * @param {import('ioredis').Redis} [options.redisClient] - ioredis client. Use createRedisClient(): ioredis's
  *   default options make requests hang while Redis is down.
+ * @param {number} [options.maxClients=100000] - Most clients to track in memory while Redis is unavailable.
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createRedisSlidingWindowCounter(options = {}) {
@@ -75,7 +76,11 @@ export function createRedisSlidingWindowCounter(options = {}) {
     });
   }
 
-  const fallbackLimiter = createSlidingWindowCounterLimiter({ windowSizeInSeconds, maxRequests });
+  const fallbackLimiter = createSlidingWindowCounterLimiter({
+    windowSizeInSeconds,
+    maxRequests,
+    maxClients: options.maxClients
+  });
 
   // During an outage every request fails, so only log occasionally
   let lastErrorLog = -Infinity;

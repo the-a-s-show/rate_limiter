@@ -15,6 +15,7 @@
     "test:step5": "node scripts/test-step5.js",
     "test:step6": "node scripts/test-step6.js",
     "test:server": "node scripts/test-server.js",
+    "test:memory-cap": "node scripts/test-memory-cap.js",
     "test:options": "node scripts/test-options.js",
     "test:redis-keys": "node scripts/test-redis-keys.js",
     "test:retry-after": "node scripts/test-retry-after.js",

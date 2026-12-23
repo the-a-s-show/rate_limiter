@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { ClientMap } from './clientMap.js';
 import { requirePositiveInteger } from './options.js';
 
 /**
@@ -15,6 +16,7 @@ import { requirePositiveInteger } from './options.js';
  * @param {Object} [options]
  * @param {number} [options.windowSizeInSeconds=60] - Duration of each window in seconds.
  * @param {number} [options.maxRequests=60] - Maximum requests allowed per window.
+ * @param {number} [options.maxClients=100000] - Most clients to track at once; beyond that, the least recently seen are forgotten.
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createFixedWindowLimiter(options = {}) {
@@ -22,8 +24,8 @@ export function createFixedWindowLimiter(options = {}) {
   const maxRequests = requirePositiveInteger('maxRequests', options.maxRequests ?? 60);
   const windowSizeMs = windowSizeInSeconds * 1000;
 
-  // Map of `${clientIp}:${windowIndex}` -> count
-  const windows = new Map();
+  // Map of client IP -> { windowIndex: number, count: number }
+  const windows = new ClientMap(options.maxClients);
 
   // Periodic passive cleanup to prevent memory leaks from old windows
   let lastCleanup = Date.now();
@@ -34,12 +36,8 @@ export function createFixedWindowLimiter(options = {}) {
     if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
     
     lastCleanup = now;
-    for (const key of windows.keys()) {
-      const parts = key.split(':');
-      const windowIdx = parseInt(parts[parts.length - 1], 10);
-      if (!isNaN(windowIdx) && windowIdx < currentWindowIndex) {
-        windows.delete(key);
-      }
+    for (const [ip, client] of windows) {
+      if (client.windowIndex < currentWindowIndex) windows.delete(ip);
     }
   }
 
@@ -48,14 +46,18 @@ export function createFixedWindowLimiter(options = {}) {
 
     const now = Date.now();
     const currentWindowIndex = Math.floor(now / windowSizeMs);
-    const windowKey = `${ip}:${currentWindowIndex}`;
 
     // Trigger memory cleanup if interval elapsed
     cleanupOldWindows(currentWindowIndex);
 
-    // Get current window count or initialize
-    const currentCount = (windows.get(windowKey) || 0) + 1;
-    windows.set(windowKey, currentCount);
+    // Count this request, starting again from zero in a new window
+    let client = windows.get(ip);
+    if (client?.windowIndex !== currentWindowIndex) {
+      client = { windowIndex: currentWindowIndex, count: 0 };
+    }
+    client.count++;
+    windows.set(ip, client);
+    const currentCount = client.count;
 
     const resetTimestampMs = (currentWindowIndex + 1) * windowSizeMs;
     const resetTimestampSec = Math.ceil(resetTimestampMs / 1000);

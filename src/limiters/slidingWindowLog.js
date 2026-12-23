@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { ClientMap } from './clientMap.js';
 import { requirePositiveInteger } from './options.js';
 
 /**
@@ -16,6 +17,7 @@ import { requirePositiveInteger } from './options.js';
  * @param {Object} [options]
  * @param {number} [options.windowSizeInSeconds=60] - Duration of sliding window in seconds.
  * @param {number} [options.maxRequests=60] - Maximum requests allowed in the sliding window.
+ * @param {number} [options.maxClients=100000] - Most clients to track at once; beyond that, the least recently seen are forgotten.
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createSlidingWindowLogLimiter(options = {}) {
@@ -24,7 +26,7 @@ export function createSlidingWindowLogLimiter(options = {}) {
   const windowSizeMs = windowSizeInSeconds * 1000;
 
   // Map of client IP -> Array of timestamps (number[])
-  const logs = new Map();
+  const logs = new ClientMap(options.maxClients);
 
   // Passive cleanup routine for idle IPs
   let lastCleanup = Date.now();
@@ -36,12 +38,8 @@ export function createSlidingWindowLogLimiter(options = {}) {
 
     const cutoff = now - windowSizeMs;
     for (const [ip, timestamps] of logs.entries()) {
-      const valid = timestamps.filter(ts => ts > cutoff);
-      if (valid.length === 0) {
-        logs.delete(ip);
-      } else {
-        logs.set(ip, valid);
-      }
+      // Timestamps are in order, so if the last one has expired they all have
+      if (timestamps[timestamps.length - 1] <= cutoff) logs.delete(ip);
     }
   }
 

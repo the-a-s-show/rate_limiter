@@ -86,6 +86,8 @@ createApp(limiter).listen(3000);
 
 The other limiters take `maxRequests` and `windowSizeInSeconds`, both 60 by default. The Redis limiter also needs a `name`.
 
+To limit memory use, each in-memory limiter tracks at most 100,000 clients; change this with `maxClients`. When it's full, the clients not seen for longest are forgotten and start again with a full limit. A client that keeps sending requests stays limited.
+
 Each limiter is ordinary Express middleware, so it also works in an existing app: `app.get('/api', limiter, handler)`. In that case, configure Express's [`trust proxy`](https://expressjs.com/en/guide/behind-proxies/) setting yourself, because `TRUST_PROXY` is only read by `createApp`.
 
 ### Example servers

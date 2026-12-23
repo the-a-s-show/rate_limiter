@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { ClientMap } from './clientMap.js';
 import { requirePositiveInteger } from './options.js';
 
 /**
@@ -43,6 +44,7 @@ export function getRetryAfterSeconds({ currentCount, previousCount, maxRequests,
  * @param {Object} [options]
  * @param {number} [options.windowSizeInSeconds=60] - Window duration in seconds.
  * @param {number} [options.maxRequests=60] - Maximum allowed requests in the sliding window.
+ * @param {number} [options.maxClients=100000] - Most clients to track at once; beyond that, the least recently seen are forgotten.
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createSlidingWindowCounterLimiter(options = {}) {
@@ -50,8 +52,8 @@ export function createSlidingWindowCounterLimiter(options = {}) {
   const maxRequests = requirePositiveInteger('maxRequests', options.maxRequests ?? 60);
   const windowSizeMs = windowSizeInSeconds * 1000;
 
-  // Map of `${clientIp}:${windowIndex}` -> integer count
-  const counts = new Map();
+  // Map of client IP -> { windowIndex: number, current: number, previous: number }
+  const counts = new ClientMap(options.maxClients);
 
   // Periodic passive cleanup to prevent memory leaks from expired windows
   let lastCleanup = Date.now();
@@ -62,13 +64,9 @@ export function createSlidingWindowCounterLimiter(options = {}) {
     if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
     lastCleanup = now;
 
-    // Delete keys older than previous window (windowIndex < currentWindowIndex - 1)
-    for (const key of counts.keys()) {
-      const parts = key.split(':');
-      const windowIdx = parseInt(parts[parts.length - 1], 10);
-      if (!isNaN(windowIdx) && windowIdx < currentWindowIndex - 1) {
-        counts.delete(key);
-      }
+    // Counts still matter during the window after the one they were made in
+    for (const [ip, client] of counts) {
+      if (client.windowIndex < currentWindowIndex - 1) counts.delete(ip);
     }
   }
 
@@ -77,15 +75,19 @@ export function createSlidingWindowCounterLimiter(options = {}) {
 
     const now = Date.now();
     const currentWindowIndex = Math.floor(now / windowSizeMs);
-    const previousWindowIndex = currentWindowIndex - 1;
 
     cleanupOldWindows(currentWindowIndex);
 
-    const currentKey = `${ip}:${currentWindowIndex}`;
-    const previousKey = `${ip}:${previousWindowIndex}`;
+    let client = counts.get(ip);
+    if (client?.windowIndex !== currentWindowIndex) {
+      // Entering a new window: the last window's count carries over only if it was the one just before
+      const previous = client?.windowIndex === currentWindowIndex - 1 ? client.current : 0;
+      client = { windowIndex: currentWindowIndex, current: 0, previous };
+    }
+    counts.set(ip, client);
 
-    const currentWindowCount = counts.get(currentKey) || 0;
-    const previousWindowCount = counts.get(previousKey) || 0;
+    const currentWindowCount = client.current;
+    const previousWindowCount = client.previous;
 
     const currentWindowStartTime = currentWindowIndex * windowSizeMs;
     const timeElapsedInCurrentWindow = now - currentWindowStartTime;
@@ -118,7 +120,7 @@ export function createSlidingWindowCounterLimiter(options = {}) {
 
     // Admit request and increment current window count
     const newCurrentCount = currentWindowCount + 1;
-    counts.set(currentKey, newCurrentCount);
+    client.current = newCurrentCount;
 
     const newEstimatedCount = newCurrentCount + (previousWindowCount * previousWindowWeight);
     const remainingRequests = Math.max(0, Math.floor(maxRequests - newEstimatedCount));

@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { ClientMap } from './clientMap.js';
 import { requirePositiveInteger, requirePositiveNumber } from './options.js';
 
 /**
@@ -15,6 +16,7 @@ import { requirePositiveInteger, requirePositiveNumber } from './options.js';
  * @param {Object} [options]
  * @param {number} [options.capacity=10] - Maximum tokens the bucket can hold.
  * @param {number} [options.refillRate=1] - Tokens added per second.
+ * @param {number} [options.maxClients=100000] - Most clients to track at once; beyond that, the least recently seen are forgotten.
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createTokenBucketLimiter(options = {}) {
@@ -22,7 +24,7 @@ export function createTokenBucketLimiter(options = {}) {
   const refillRate = requirePositiveNumber('refillRate', options.refillRate ?? 1);
 
   // Map of client IP -> { tokens: number, lastRefill: number }
-  const buckets = new Map();
+  const buckets = new ClientMap(options.maxClients);
 
   // Periodic passive cleanup to prevent memory leaks from idle clients
   let lastCleanup = Date.now();
@@ -55,7 +57,6 @@ export function createTokenBucketLimiter(options = {}) {
         tokens: capacity,
         lastRefill: now
       };
-      buckets.set(ip, bucket);
     } else {
       // Calculate tokens to add based on elapsed time since last request
       const elapsedSeconds = (now - bucket.lastRefill) / 1000;
@@ -64,6 +65,7 @@ export function createTokenBucketLimiter(options = {}) {
       bucket.tokens = Math.min(capacity, bucket.tokens + tokensToAdd);
       bucket.lastRefill = now;
     }
+    buckets.set(ip, bucket);
 
     // Check if at least 1 token is available
     if (bucket.tokens >= 1) {
