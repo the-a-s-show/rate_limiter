@@ -1,3 +1,5 @@
+import { getClientKey } from '../clientKey.js';
+
 /**
  * Token Bucket Rate Limiter Middleware (In-Memory)
  * 
@@ -23,10 +25,7 @@ export function createTokenBucketLimiter(options = {}) {
 
   const middleware = (req, res, next) => {
     // Extract client IP address
-    const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() ||
-               req.socket.remoteAddress ||
-               req.ip ||
-               '127.0.0.1';
+    const ip = getClientKey(req);
 
     const now = Date.now();
 

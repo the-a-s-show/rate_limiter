@@ -12,7 +12,8 @@
     "test:step3": "node scripts/test-step3.js",
     "test:step4": "node scripts/test-step4.js",
     "test:step5": "node scripts/test-step5.js",
-    "test:step6": "node scripts/test-step6.js"
+    "test:step6": "node scripts/test-step6.js",
+    "test:server": "node scripts/test-server.js"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

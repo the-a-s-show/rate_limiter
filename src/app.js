@@ -1,12 +1,16 @@
 import express from 'express';
+import { parseTrustProxy } from './config.js';
 
 /**
  * Factory function to create an Express application with optional rate limiting middleware.
  * @param {import('express').RequestHandler} [rateLimiterMiddleware] - Optional rate limiter middleware for protected routes.
+ * @param {Object} [options]
+ * @param {boolean|number|string} [options.trustProxy] - Express "trust proxy" value. Defaults to the TRUST_PROXY env var.
  * @returns {express.Application}
  */
-export function createApp(rateLimiterMiddleware = null) {
+export function createApp(rateLimiterMiddleware = null, options = {}) {
   const app = express();
+  app.set('trust proxy', options.trustProxy ?? parseTrustProxy(process.env.TRUST_PROXY));
 
   app.use(express.json());
 

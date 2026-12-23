@@ -1,3 +1,5 @@
+import { getClientKey } from '../clientKey.js';
+
 /**
  * Sliding Window Log Rate Limiter Middleware (In-Memory)
  * 
@@ -43,10 +45,7 @@ export function createSlidingWindowLogLimiter(options = {}) {
   }
 
   const middleware = (req, res, next) => {
-    const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() ||
-               req.socket.remoteAddress ||
-               req.ip ||
-               '127.0.0.1';
+    const ip = getClientKey(req);
 
     const now = Date.now();
     const windowStart = now - windowSizeMs;

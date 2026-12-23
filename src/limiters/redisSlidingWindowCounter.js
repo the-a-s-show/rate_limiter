@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import { getClientKey } from '../clientKey.js';
 
 /**
  * Distributed Sliding Window Counter Rate Limiter Middleware (Redis-backed)
@@ -67,10 +68,7 @@ export function createRedisSlidingWindowCounter(options = {}) {
 
   const middleware = async (req, res, next) => {
     try {
-      const ip = req.headers['x-forwarded-for']?.split(',')[0].trim() ||
-                 req.socket.remoteAddress ||
-                 req.ip ||
-                 '127.0.0.1';
+      const ip = getClientKey(req);
 
       const now = Date.now();
       const currentWindowIndex = Math.floor(now / windowSizeMs);
