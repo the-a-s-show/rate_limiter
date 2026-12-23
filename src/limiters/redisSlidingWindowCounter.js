@@ -1,5 +1,5 @@
-import Redis from 'ioredis';
 import { getClientKey } from '../clientKey.js';
+import { createRedisClient } from '../redisClient.js';
 
 /**
  * Distributed Sliding Window Counter Rate Limiter Middleware (Redis-backed)
@@ -7,7 +7,11 @@ import { getClientKey } from '../clientKey.js';
  * Strategy:
  * Uses a Redis Lua script to execute the hybrid sliding window counter algorithm atomically on Redis.
  * Guarantees zero race conditions across multi-node distributed microservices.
+ *
+ * Fails open: if Redis is unavailable, requests are allowed without being counted.
  */
+
+const ERROR_LOG_INTERVAL_MS = 10 * 1000;
 
 const LUA_SLIDING_WINDOW_COUNTER = `
 local currentKey = KEYS[1]
@@ -43,7 +47,8 @@ end
  * @param {Object} [options]
  * @param {number} [options.windowSizeInSeconds=60] - Window duration in seconds.
  * @param {number} [options.maxRequests=60] - Maximum requests allowed per sliding window.
- * @param {Redis} [options.redisClient] - Pre-configured ioredis client.
+ * @param {import('ioredis').Redis} [options.redisClient] - ioredis client. Use createRedisClient(): ioredis's
+ *   default options make requests hang while Redis is down.
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createRedisSlidingWindowCounter(options = {}) {
@@ -52,11 +57,7 @@ export function createRedisSlidingWindowCounter(options = {}) {
   const windowSizeMs = windowSizeInSeconds * 1000;
 
   // Use provided Redis client or initialize default client
-  const redis = options.redisClient || new Redis(process.env.REDIS_URL || {
-    host: process.env.REDIS_HOST || '127.0.0.1',
-    port: process.env.REDIS_PORT || 6379,
-    password: process.env.REDIS_PASSWORD || undefined
-  });
+  const redis = options.redisClient || createRedisClient();
 
   // Define atomic custom Lua command on the ioredis instance if not already defined
   if (typeof redis.slidingWindowCounter !== 'function') {
@@ -64,6 +65,15 @@ export function createRedisSlidingWindowCounter(options = {}) {
       numberOfKeys: 2,
       lua: LUA_SLIDING_WINDOW_COUNTER
     });
+  }
+
+  // During an outage every request fails, so only log occasionally
+  let lastErrorLog = -Infinity;
+  function logError(err) {
+    const now = Date.now();
+    if (now - lastErrorLog < ERROR_LOG_INTERVAL_MS) return;
+    lastErrorLog = now;
+    console.error('Redis Rate Limiter Error (allowing requests without limiting):', err);
   }
 
   const middleware = async (req, res, next) => {
@@ -111,8 +121,8 @@ export function createRedisSlidingWindowCounter(options = {}) {
 
       return next();
     } catch (err) {
-      console.error('Redis Rate Limiter Error:', err);
-      // Fail-open strategy or pass error to next handler
+      logError(err);
+      // Fail open
       return next();
     }
   };

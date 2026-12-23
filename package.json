@@ -13,7 +13,8 @@
     "test:step4": "node scripts/test-step4.js",
     "test:step5": "node scripts/test-step5.js",
     "test:step6": "node scripts/test-step6.js",
-    "test:server": "node scripts/test-server.js"
+    "test:server": "node scripts/test-server.js",
+    "test:redis-outage": "node scripts/test-redis-outage.js"
   },
   "dependencies": {
     "dotenv": "^17.4.2",

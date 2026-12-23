@@ -1,21 +1,13 @@
 import 'dotenv/config';
-import Redis from 'ioredis';
 import { createApp } from './app.js';
 import { createRedisSlidingWindowCounter } from './limiters/redisSlidingWindowCounter.js';
+import { createRedisClient, waitForRedis } from './redisClient.js';
 
 const PORT = process.env.PORT || 3000;
 
-// Initialize ioredis client
-let redis;
-if (process.env.REDIS_URL) {
-  redis = new Redis(process.env.REDIS_URL);
-} else {
-  redis = new Redis({
-    host: process.env.REDIS_HOST || '127.0.0.1',
-    port: parseInt(process.env.REDIS_PORT || '6379', 10),
-    password: process.env.REDIS_PASSWORD || undefined
-  });
-}
+const STARTUP_WAIT_MS = 2000;
+
+const redis = createRedisClient();
 
 redis.on('connect', () => {
   console.log(`[Server PORT ${PORT}] Connected to Redis server successfully.`);
@@ -34,6 +26,11 @@ const redisLimiter = createRedisSlidingWindowCounter({
 
 const app = createApp(redisLimiter);
 
+// Requests aren't limited until Redis is ready, so give it a moment before accepting traffic
+if (!(await waitForRedis(redis, STARTUP_WAIT_MS))) {
+  console.warn(`[Server PORT ${PORT}] Redis is not available; /limited is NOT rate limited until it connects.`);
+}
+
 const server = app.listen(PORT, () => {
   console.log(`Server (Step 6 - Redis Distributed Rate Limiter) listening on http://localhost:${PORT}`);
   console.log(`- GET /unlimited (unprotected)`);
@@ -43,6 +40,7 @@ const server = app.listen(PORT, () => {
 // Graceful shutdown
 process.on('SIGTERM', () => {
   server.close(() => {
-    redis.quit();
+    // quit() rejects if Redis is down; disconnect() also stops the reconnect attempts
+    redis.quit().catch(() => redis.disconnect());
   });
 });
