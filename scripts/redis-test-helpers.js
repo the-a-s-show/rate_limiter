@@ -55,8 +55,8 @@ async function waitForOutput(child, name, text) {
 }
 
 /** Starts an empty Redis that saves nothing to disk. */
-export async function startRedis(port) {
-  const child = spawn('redis-server', ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no']);
+export async function startRedis(port, extraArgs = []) {
+  const child = spawn('redis-server', ['--port', String(port), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no', ...extraArgs]);
   try {
     await once(child, 'spawn');
   } catch (err) {

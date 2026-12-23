@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { requirePositiveInteger, requirePositiveNumber } from './options.js';
 
 /**
  * Token Bucket Rate Limiter Middleware (In-Memory)
@@ -17,8 +18,8 @@ import { getClientKey } from '../clientKey.js';
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createTokenBucketLimiter(options = {}) {
-  const capacity = options.capacity ?? 10;
-  const refillRate = options.refillRate ?? 1;
+  const capacity = requirePositiveInteger('capacity', options.capacity ?? 10);
+  const refillRate = requirePositiveNumber('refillRate', options.refillRate ?? 1);
 
   // Map of client IP -> { tokens: number, lastRefill: number }
   const buckets = new Map();

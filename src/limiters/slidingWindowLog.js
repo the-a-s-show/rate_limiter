@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { requirePositiveInteger } from './options.js';
 
 /**
  * Sliding Window Log Rate Limiter Middleware (In-Memory)
@@ -18,8 +19,8 @@ import { getClientKey } from '../clientKey.js';
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createSlidingWindowLogLimiter(options = {}) {
-  const windowSizeInSeconds = options.windowSizeInSeconds ?? 60;
-  const maxRequests = options.maxRequests ?? 60;
+  const windowSizeInSeconds = requirePositiveInteger('windowSizeInSeconds', options.windowSizeInSeconds ?? 60);
+  const maxRequests = requirePositiveInteger('maxRequests', options.maxRequests ?? 60);
   const windowSizeMs = windowSizeInSeconds * 1000;
 
   // Map of client IP -> Array of timestamps (number[])

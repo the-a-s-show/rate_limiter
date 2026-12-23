@@ -19,6 +19,7 @@ redis.on('error', (err) => {
 
 // Configure Redis Sliding Window Counter (Max 20 requests per 10-second window)
 const redisLimiter = createRedisSlidingWindowCounter({
+  name: 'limited',
   windowSizeInSeconds: 10,
   maxRequests: 20,
   redisClient: redis

@@ -1,5 +1,6 @@
 import { getClientKey } from '../clientKey.js';
 import { createRedisClient } from '../redisClient.js';
+import { requirePositiveInteger } from './options.js';
 import { createSlidingWindowCounterLimiter, getRetryAfterSeconds } from './slidingWindowCounter.js';
 
 /**
@@ -45,7 +46,9 @@ end
 /**
  * Creates a Redis-backed Sliding Window Counter rate limiter middleware.
  * 
- * @param {Object} [options]
+ * @param {Object} options
+ * @param {string} options.name - Identifies this limiter in Redis. Limiters with the same name share counts, so
+ *   use the same name on every server and a different one for each separate limit.
  * @param {number} [options.windowSizeInSeconds=60] - Window duration in seconds.
  * @param {number} [options.maxRequests=60] - Maximum requests allowed per sliding window.
  * @param {import('ioredis').Redis} [options.redisClient] - ioredis client. Use createRedisClient(): ioredis's
@@ -53,8 +56,12 @@ end
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createRedisSlidingWindowCounter(options = {}) {
-  const windowSizeInSeconds = options.windowSizeInSeconds ?? 60;
-  const maxRequests = options.maxRequests ?? 60;
+  const { name } = options;
+  if (typeof name !== 'string' || !/^[\w.-]+$/.test(name)) {
+    throw new TypeError('name is required and may only contain letters, digits, "_", "." and "-"');
+  }
+  const windowSizeInSeconds = requirePositiveInteger('windowSizeInSeconds', options.windowSizeInSeconds ?? 60);
+  const maxRequests = requirePositiveInteger('maxRequests', options.maxRequests ?? 60);
   const windowSizeMs = windowSizeInSeconds * 1000;
 
   // Use provided Redis client or initialize default client
@@ -87,8 +94,10 @@ export function createRedisSlidingWindowCounter(options = {}) {
       const currentWindowIndex = Math.floor(now / windowSizeMs);
       const previousWindowIndex = currentWindowIndex - 1;
 
-      const currentKey = `rl:${ip}:${currentWindowIndex}`;
-      const previousKey = `rl:${ip}:${previousWindowIndex}`;
+      // Redis Cluster places keys by the part in braces, so both of a client's keys land on the same node
+      const keyPrefix = `rl:${name}:{${ip}}`;
+      const currentKey = `${keyPrefix}:${currentWindowIndex}`;
+      const previousKey = `${keyPrefix}:${previousWindowIndex}`;
 
       const currentWindowStartTime = currentWindowIndex * windowSizeMs;
       const elapsedMs = now - currentWindowStartTime;

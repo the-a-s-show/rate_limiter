@@ -64,7 +64,7 @@ const port = await freePort();
 const server = await startRedis(port);
 const redisClient = new Redis({ host: '127.0.0.1', port });
 try {
-  await testLimiter('redis', createRedisSlidingWindowCounter({ ...options, redisClient }));
+  await testLimiter('redis', createRedisSlidingWindowCounter({ name: 'test', ...options, redisClient }));
 } finally {
   redisClient.disconnect();
   await stop(server);

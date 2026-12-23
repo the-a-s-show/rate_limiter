@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { requirePositiveInteger } from './options.js';
 
 /**
  * Fixed Window Counter Rate Limiter Middleware (In-Memory)
@@ -17,8 +18,8 @@ import { getClientKey } from '../clientKey.js';
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createFixedWindowLimiter(options = {}) {
-  const windowSizeInSeconds = options.windowSizeInSeconds ?? 60;
-  const maxRequests = options.maxRequests ?? 60;
+  const windowSizeInSeconds = requirePositiveInteger('windowSizeInSeconds', options.windowSizeInSeconds ?? 60);
+  const maxRequests = requirePositiveInteger('maxRequests', options.maxRequests ?? 60);
   const windowSizeMs = windowSizeInSeconds * 1000;
 
   // Map of `${clientIp}:${windowIndex}` -> count

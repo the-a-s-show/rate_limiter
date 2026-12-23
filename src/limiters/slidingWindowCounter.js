@@ -1,4 +1,5 @@
 import { getClientKey } from '../clientKey.js';
+import { requirePositiveInteger } from './options.js';
 
 /**
  * Sliding Window Counter Rate Limiter Middleware (In-Memory)
@@ -45,8 +46,8 @@ export function getRetryAfterSeconds({ currentCount, previousCount, maxRequests,
  * @returns {import('express').RequestHandler} Express middleware function
  */
 export function createSlidingWindowCounterLimiter(options = {}) {
-  const windowSizeInSeconds = options.windowSizeInSeconds ?? 60;
-  const maxRequests = options.maxRequests ?? 60;
+  const windowSizeInSeconds = requirePositiveInteger('windowSizeInSeconds', options.windowSizeInSeconds ?? 60);
+  const maxRequests = requirePositiveInteger('maxRequests', options.maxRequests ?? 60);
   const windowSizeMs = windowSizeInSeconds * 1000;
 
   // Map of `${clientIp}:${windowIndex}` -> integer count

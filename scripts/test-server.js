@@ -61,7 +61,7 @@ const limiters = {
   fixedWindow: () => createFixedWindowLimiter(window),
   slidingWindowLog: () => createSlidingWindowLogLimiter(window),
   slidingWindowCounter: () => createSlidingWindowCounterLimiter(window),
-  redis: () => createRedisSlidingWindowCounter({ ...window, redisClient: fakeRedis() })
+  redis: () => createRedisSlidingWindowCounter({ name: 'test', ...window, redisClient: fakeRedis() })
 };
 
 for (const [name, create] of Object.entries(limiters)) {
