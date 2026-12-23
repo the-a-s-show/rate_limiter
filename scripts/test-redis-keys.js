@@ -50,8 +50,8 @@ try {
   // Counts above would look the same from the in-memory fallback, so check they were really stored in Redis
   const keys = (await admin.keys('*')).map(key => key.replace(/\d+$/, '<window>')).sort();
   assert.deepEqual(keys, [
-    'rl:relaxed:{1.1.1.1}:<window>', 'rl:relaxed:{2001:db8::1}:<window>',
-    'rl:strict:{1.1.1.1}:<window>', 'rl:strict:{2001:db8::1}:<window>'
+    'rl:relaxed:{1.1.1.1}:<window>', 'rl:relaxed:{2001:db8:0:0::/64}:<window>',
+    'rl:strict:{1.1.1.1}:<window>', 'rl:strict:{2001:db8:0:0::/64}:<window>'
   ]);
   console.log('✅ Redis keys: limiters count separately by name, and work on Redis Cluster');
 } finally {

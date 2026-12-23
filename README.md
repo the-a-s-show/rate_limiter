@@ -36,7 +36,7 @@ Set these as environment variables or in a `.env` file (see [.env.example](.env.
 
 ### Set `TRUST_PROXY` if you deploy behind a proxy
 
-Clients are identified by IP address. Behind a load balancer, CDN or reverse proxy, every request appears to come from the proxy, so **all your users share one limit** until you set `TRUST_PROXY`.
+Clients are identified by IP address (for IPv6, by `/64` network, because one person usually controls a whole one). Behind a load balancer, CDN or reverse proxy, every request appears to come from the proxy, so **all your users share one limit** until you set `TRUST_PROXY`.
 
 | Your setup | Value |
 |---|---|
