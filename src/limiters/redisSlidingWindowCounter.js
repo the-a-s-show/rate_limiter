@@ -1,5 +1,6 @@
 import { getClientKey } from '../clientKey.js';
 import { createRedisClient } from '../redisClient.js';
+import { createSlidingWindowCounterLimiter } from './slidingWindowCounter.js';
 
 /**
  * Distributed Sliding Window Counter Rate Limiter Middleware (Redis-backed)
@@ -8,7 +9,8 @@ import { createRedisClient } from '../redisClient.js';
  * Uses a Redis Lua script to execute the hybrid sliding window counter algorithm atomically on Redis.
  * Guarantees zero race conditions across multi-node distributed microservices.
  *
- * Fails open: if Redis is unavailable, requests are allowed without being counted.
+ * If Redis is unavailable, falls back to an in-memory limiter with the same settings. Each server then
+ * counts separately, so N servers can together allow up to N times the limit until Redis returns.
  */
 
 const ERROR_LOG_INTERVAL_MS = 10 * 1000;
@@ -67,13 +69,15 @@ export function createRedisSlidingWindowCounter(options = {}) {
     });
   }
 
+  const fallbackLimiter = createSlidingWindowCounterLimiter({ windowSizeInSeconds, maxRequests });
+
   // During an outage every request fails, so only log occasionally
   let lastErrorLog = -Infinity;
   function logError(err) {
     const now = Date.now();
     if (now - lastErrorLog < ERROR_LOG_INTERVAL_MS) return;
     lastErrorLog = now;
-    console.error('Redis Rate Limiter Error (allowing requests without limiting):', err);
+    console.error('Redis Rate Limiter Error (using in-memory limits):', err);
   }
 
   const middleware = async (req, res, next) => {
@@ -122,8 +126,7 @@ export function createRedisSlidingWindowCounter(options = {}) {
       return next();
     } catch (err) {
       logError(err);
-      // Fail open
-      return next();
+      return fallbackLimiter(req, res, next);
     }
   };
 

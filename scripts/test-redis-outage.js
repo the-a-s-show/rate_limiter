@@ -1,12 +1,15 @@
-// Tests that server-step6.js keeps answering quickly while Redis is down or frozen, and limits again afterwards.
+// Tests that server-step6.js answers quickly and still limits (in memory) while Redis is down or frozen,
+// and goes back to counting in Redis afterwards.
 // Needs the redis-server binary. Starts its own throwaway Redis; never touches the one in .env.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import Redis from 'ioredis';
 
 const serverPath = fileURLToPath(new URL('../src/server-step6.js', import.meta.url));
+const LIMIT = 20; // set in server-step6.js
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function freePort() {
@@ -51,22 +54,35 @@ async function request() {
   const start = performance.now();
   const res = await fetch(`http://localhost:${port}/limited`, { signal: AbortSignal.timeout(5000) });
   await res.text();
-  return { status: res.status, counted: res.headers.has('x-ratelimit-limit'), ms: performance.now() - start };
+  return { status: res.status, limit: res.headers.get('x-ratelimit-limit'), ms: performance.now() - start };
 }
 
-async function expectUncounted(label, maxMs) {
-  const results = await Promise.all(Array.from({ length: 30 }, request));
-  const slowest = Math.max(...results.map(r => r.ms));
-  assert.ok(results.every(r => r.status === 200 && !r.counted), `${label}: requests should be allowed without limiting`);
-  assert.ok(slowest < maxMs, `${label}: slowest request took ${slowest.toFixed(0)}ms`);
-  console.log(`✅ ${label}: 30 requests allowed, slowest ${slowest.toFixed(0)}ms`);
-}
-
-async function expectLimiting(label) {
-  await waitFor('limiter to reconnect', async () => (await request()).counted, 15000);
+// minAllowed is only known for the first burst; later ones may follow earlier requests in the same window.
+async function expectFallback(label, maxMs, minAllowed = 0) {
   const results = await Promise.all(Array.from({ length: 60 }, request));
-  assert.ok(results.some(r => r.status === 429), `${label}: expected some 429s`);
-  console.log(`✅ ${label}: rate limiting is active`);
+  const slowest = Math.max(...results.map(r => r.ms));
+  const allowed = results.filter(r => r.status === 200).length;
+  assert.ok(results.every(r => r.limit === String(LIMIT)), `${label}: every response should have rate limit headers`);
+  assert.ok(results.every(r => r.status === 200 || r.status === 429), `${label}: unexpected status`);
+  // One extra can be admitted if the burst crosses into a new window
+  assert.ok(allowed >= minAllowed && allowed <= LIMIT + 1, `${label}: ${allowed} of 60 requests allowed`);
+  assert.ok(slowest < maxMs, `${label}: slowest request took ${slowest.toFixed(0)}ms`);
+  console.log(`✅ ${label}: in-memory limit applied (${allowed} of 60 allowed), slowest ${slowest.toFixed(0)}ms`);
+}
+
+async function expectRedisCounting(label) {
+  const client = new Redis({ host: '127.0.0.1', port: redisPort });
+  try {
+    await sleep(200); // let commands sent during a freeze finish, so they aren't mistaken for new ones
+    await client.flushall();
+    await waitFor('requests to be counted in Redis', async () => {
+      await request();
+      return (await client.dbsize()) > 0;
+    }, 15000);
+  } finally {
+    client.disconnect();
+  }
+  console.log(`✅ ${label}: counting in Redis again`);
 }
 
 try {
@@ -77,19 +93,18 @@ try {
   app.stdout.on('data', chunk => { output += chunk; });
   app.stderr.on('data', chunk => { output += chunk; });
   await waitFor('app server', () => output.includes('listening on'));
-  await expectUncounted('Redis down at startup', 400);
+  await expectFallback('Redis down at startup', 400, LIMIT);
 
   await startRedis();
-  await expectLimiting('Redis comes up');
+  await expectRedisCounting('Redis comes up');
 
   redis.kill('SIGSTOP');
-  await expectUncounted('Redis frozen', 1500);
+  await expectFallback('Redis frozen', 1500);
   redis.kill('SIGCONT');
-  await expectLimiting('Redis unfreezes');
+  await expectRedisCounting('Redis unfreezes');
 
   await stop(redis, 'SIGKILL');
-  await waitFor('app to notice the crash', async () => !(await request()).counted);
-  await expectUncounted('Redis crashes', 400);
+  await expectFallback('Redis crashes', 400);
 
   const exited = once(app, 'exit');
   app.kill('SIGTERM');

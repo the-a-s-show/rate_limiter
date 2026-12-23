@@ -26,9 +26,9 @@ const redisLimiter = createRedisSlidingWindowCounter({
 
 const app = createApp(redisLimiter);
 
-// Requests aren't limited until Redis is ready, so give it a moment before accepting traffic
+// Limits aren't shared between servers until Redis is ready, so give it a moment before accepting traffic
 if (!(await waitForRedis(redis, STARTUP_WAIT_MS))) {
-  console.warn(`[Server PORT ${PORT}] Redis is not available; /limited is NOT rate limited until it connects.`);
+  console.warn(`[Server PORT ${PORT}] Redis is not available; using this server's own in-memory limits until it connects.`);
 }
 
 const server = app.listen(PORT, () => {
