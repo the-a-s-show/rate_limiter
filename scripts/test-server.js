@@ -47,10 +47,10 @@ async function withApp(limiter, trustProxy, fn) {
 function fakeRedis() {
   const counts = new Map();
   return {
-    async slidingWindowCounter(key, _previousKey, max) {
+    async slidingWindowCounter(key, max, windowMs) {
       const count = (counts.get(key) || 0) + 1;
       counts.set(key, count);
-      return [count <= max ? 1 : 0, Math.max(0, max - count), count, 0];
+      return [count <= max ? 1 : 0, Math.max(0, max - count), count, 0, 0, Date.now() + windowMs];
     }
   };
 }

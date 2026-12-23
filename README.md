@@ -123,7 +123,7 @@ If you copy `.env.example`, replace its placeholder `REDIS_URL` or delete that l
 
 **When Redis is down.** Each server switches to its own in-memory limit with the same settings, then returns to the shared one when Redis is back. During an outage, a client could therefore use up to the full limit on every server. If Redis is connected but not answering, requests to `/limited` take up to about half a second longer.
 
-**Clocks.** Windows are based on each server's own clock, so keep server clocks synchronized.
+**Clocks.** Windows are based on Redis's clock, so your servers' clocks don't have to agree. This needs Redis 5 or later. Only the in-memory limits used during an outage rely on each server's own clock.
 
 **Redis Cluster.** Pass your own `Redis.Cluster` client as `redisClient`. Give it short timeouts and turn off its offline queue; otherwise requests can hang while the cluster is down.
 

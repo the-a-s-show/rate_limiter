@@ -16,31 +16,51 @@ import { createSlidingWindowCounterLimiter, getRetryAfterSeconds } from './slidi
 
 const ERROR_LOG_INTERVAL_MS = 10 * 1000;
 
+// Each client has one hash: the window it last sent an allowed request in, and the counts for that window and
+// the one before. Returns {allowed, remaining, currentCount, previousCount, elapsedMs, windowEndMs}.
 const LUA_SLIDING_WINDOW_COUNTER = `
-local currentKey = KEYS[1]
-local previousKey = KEYS[2]
-
+local key = KEYS[1]
 local maxRequests = tonumber(ARGV[1])
-local weight = tonumber(ARGV[2])
-local ttl = tonumber(ARGV[3])
+local windowMs = tonumber(ARGV[2])
 
-local currentCount = tonumber(redis.call('GET', currentKey) or '0')
-local previousCount = tonumber(redis.call('GET', previousKey) or '0')
+-- Use Redis's clock, so servers whose clocks disagree still count in the same windows
+local time = redis.call('TIME')
+local nowMs = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+local window = math.floor(nowMs / windowMs)
+local elapsedMs = nowMs - window * windowMs
 
-local estimatedTotalCount = currentCount + (previousCount * weight)
+local saved = redis.call('HMGET', key, 'window', 'current', 'previous')
+local savedWindow = tonumber(saved[1])
 
-if estimatedTotalCount >= maxRequests then
-    return {0, 0, currentCount, previousCount}
-else
-    local newCurrentCount = redis.call('INCR', currentKey)
-    if newCurrentCount == 1 then
-        redis.call('EXPIRE', currentKey, ttl)
-    end
-    local newEstimatedTotalCount = newCurrentCount + (previousCount * weight)
-    local remaining = math.floor(maxRequests - newEstimatedTotalCount)
-    if remaining < 0 then remaining = 0 end
-    return {1, remaining, newCurrentCount, previousCount}
+-- Redis's clock can step back slightly, for example after a failover. Stay in the later window if so.
+if savedWindow == window + 1 then
+    window = savedWindow
+    elapsedMs = 0
 end
+
+local currentCount = 0
+local previousCount = 0
+if savedWindow == window then
+    currentCount = tonumber(saved[2])
+    previousCount = tonumber(saved[3])
+elseif savedWindow == window - 1 then
+    previousCount = tonumber(saved[2])
+end
+
+local windowEndMs = (window + 1) * windowMs
+local weightedPrevious = previousCount * (1 - elapsedMs / windowMs)
+
+if currentCount + weightedPrevious >= maxRequests then
+    return {0, 0, currentCount, previousCount, elapsedMs, windowEndMs}
+end
+
+currentCount = currentCount + 1
+redis.call('HSET', key, 'window', window, 'current', currentCount, 'previous', previousCount)
+-- These counts matter until the end of the next window
+redis.call('PEXPIRE', key, 2 * windowMs - elapsedMs)
+
+local remaining = math.max(0, math.floor(maxRequests - currentCount - weightedPrevious))
+return {1, remaining, currentCount, previousCount, elapsedMs, windowEndMs}
 `;
 
 /**
@@ -71,7 +91,7 @@ export function createRedisSlidingWindowCounter(options = {}) {
   // Define atomic custom Lua command on the ioredis instance if not already defined
   if (typeof redis.slidingWindowCounter !== 'function') {
     redis.defineCommand('slidingWindowCounter', {
-      numberOfKeys: 2,
+      numberOfKeys: 1,
       lua: LUA_SLIDING_WINDOW_COUNTER
     });
   }
@@ -95,34 +115,14 @@ export function createRedisSlidingWindowCounter(options = {}) {
     try {
       const ip = getClientKey(req);
 
-      const now = Date.now();
-      const currentWindowIndex = Math.floor(now / windowSizeMs);
-      const previousWindowIndex = currentWindowIndex - 1;
-
-      // Redis Cluster places keys by the part in braces, so both of a client's keys land on the same node
-      const keyPrefix = `rl:${name}:{${ip}}`;
-      const currentKey = `${keyPrefix}:${currentWindowIndex}`;
-      const previousKey = `${keyPrefix}:${previousWindowIndex}`;
-
-      const currentWindowStartTime = currentWindowIndex * windowSizeMs;
-      const elapsedMs = now - currentWindowStartTime;
-      const timeElapsedPercentage = elapsedMs / windowSizeMs;
-      const previousWindowWeight = 1 - timeElapsedPercentage;
-
-      // TTL in seconds for Redis key expiration (keep for 2 windows)
-      const keyTtlInSeconds = windowSizeInSeconds * 2;
+      // The window size is part of the key because counts from different window sizes can't be combined
+      const key = `rl:${name}:${windowSizeInSeconds}s:${ip}`;
 
       // Execute atomic Lua script in Redis
-      const [allowed, remaining, currentCount, previousCount] = await redis.slidingWindowCounter(
-        currentKey,
-        previousKey,
-        maxRequests,
-        previousWindowWeight.toString(),
-        keyTtlInSeconds
-      );
+      const [allowed, remaining, currentCount, previousCount, elapsedMs, windowEndMs] =
+        await redis.slidingWindowCounter(key, maxRequests, windowSizeMs);
 
-      const resetTimestampMs = (currentWindowIndex + 1) * windowSizeMs;
-      const resetTimestampSec = Math.ceil(resetTimestampMs / 1000);
+      const resetTimestampSec = Math.ceil(windowEndMs / 1000);
 
       res.setHeader('X-RateLimit-Limit', maxRequests);
       res.setHeader('X-RateLimit-Remaining', remaining);

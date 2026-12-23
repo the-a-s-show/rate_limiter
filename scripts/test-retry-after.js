@@ -9,7 +9,10 @@ import { freePort, startRedis, stop } from './redis-test-helpers.js';
 const options = { windowSizeInSeconds: 10, maxRequests: 10 };
 const realNow = Date.now;
 
+let beforeSend = async () => {};
+
 async function send(limiter, ip) {
+  await beforeSend();
   const headers = {};
   let allowed = false;
   const res = { setHeader(name, value) { headers[name] = value; }, status() { return this; }, json() {} };
@@ -63,6 +66,19 @@ await testLimiter('in-memory', createSlidingWindowCounterLimiter(options));
 const port = await freePort();
 const server = await startRedis(port);
 const redisClient = new Redis({ host: '127.0.0.1', port });
+
+// The limiter's script reads Redis's own clock, so swap that for the simulated one
+const defineCommand = redisClient.defineCommand.bind(redisClient);
+redisClient.defineCommand = (name, definition) => {
+  const lua = definition.lua.replace("redis.call('TIME')", "redis.call('HMGET', 'simulated-time', 'seconds', 'microseconds')");
+  assert.notEqual(lua, definition.lua, 'expected the script to call TIME');
+  defineCommand(name, { ...definition, lua });
+};
+beforeSend = () => {
+  const now = Date.now();
+  return redisClient.hset('simulated-time', 'seconds', Math.floor(now / 1000), 'microseconds', (now % 1000) * 1000);
+};
+
 try {
   await testLimiter('redis', createRedisSlidingWindowCounter({ name: 'test', ...options, redisClient }));
 } finally {
