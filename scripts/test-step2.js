@@ -7,6 +7,35 @@ function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+async function testCleanup() {
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    // 100 tokens at 1/sec: an empty bucket takes 100s to refill, longer than the 60s cleanup interval
+    const limiter = createTokenBucketLimiter({ capacity: 100, refillRate: 1 });
+    const send = ip => {
+      let allowed = false;
+      const res = { setHeader() {}, status() { return this; }, json() {} };
+      limiter({ ip }, res, () => { allowed = true; });
+      return allowed;
+    };
+
+    for (let i = 0; i < 1000; i++) send(`idle-${i}`);
+    for (let i = 0; i < 100; i++) send('busy');
+    if (limiter.buckets.size !== 1001) throw new Error(`Expected 1001 buckets, got ${limiter.buckets.size}`);
+
+    now += 61 * 1000;
+    let allowed = 0;
+    while (send('busy')) allowed++;
+
+    if (limiter.buckets.size !== 1) throw new Error(`Expected only the busy bucket to remain, got ${limiter.buckets.size}`);
+    if (allowed !== 61) throw new Error(`Expected the busy client to have 61 refilled tokens, got ${allowed}`);
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 async function runTests() {
   const limiter = createTokenBucketLimiter({ capacity: 10, refillRate: 1 });
   const app = createApp(limiter);
@@ -114,6 +143,13 @@ async function runTests() {
     }
 
     console.log(`   ✅ Load test verified! Express server rejected excess traffic with 429s.\n`);
+
+    // ----------------------------------------------------
+    // Test 6: Idle buckets are removed, without resetting anyone's limit
+    // ----------------------------------------------------
+    console.log(`6. Testing cleanup of idle buckets (simulated clock)...`);
+    await testCleanup();
+    console.log(`   ✅ Refilled buckets removed; a partly refilled bucket kept its count.\n`);
 
     console.log(`🎉 ALL STEP 2 TOKEN BUCKET TESTS PASSED SUCCESSFULLY! 🎉\n`);
   } catch (err) {

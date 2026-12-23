@@ -23,11 +23,30 @@ export function createTokenBucketLimiter(options = {}) {
   // Map of client IP -> { tokens: number, lastRefill: number }
   const buckets = new Map();
 
+  // Periodic passive cleanup to prevent memory leaks from idle clients
+  let lastCleanup = Date.now();
+  const CLEANUP_INTERVAL_MS = 60 * 1000; // 1 minute
+
+  function cleanupFullBuckets(now) {
+    if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
+    lastCleanup = now;
+
+    // A bucket that has fully refilled is the same as a new one, so dropping it never changes a client's limit
+    for (const [ip, bucket] of buckets) {
+      const elapsedSeconds = (now - bucket.lastRefill) / 1000;
+      if (bucket.tokens + elapsedSeconds * refillRate >= capacity) {
+        buckets.delete(ip);
+      }
+    }
+  }
+
   const middleware = (req, res, next) => {
     // Extract client IP address
     const ip = getClientKey(req);
 
     const now = Date.now();
+
+    cleanupFullBuckets(now);
 
     let bucket = buckets.get(ip);
     if (!bucket) {
