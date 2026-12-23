@@ -2,53 +2,16 @@
 // and goes back to counting in Redis afterwards.
 // Needs the redis-server binary. Starts its own throwaway Redis; never touches the one in .env.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import net from 'node:net';
-import { fileURLToPath } from 'node:url';
 import Redis from 'ioredis';
+import { freePort, sleep, startRedis, startStep6Server, stop, waitFor } from './redis-test-helpers.js';
 
-const serverPath = fileURLToPath(new URL('../src/server-step6.js', import.meta.url));
 const LIMIT = 20; // set in server-step6.js
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function freePort() {
-  const probe = net.createServer().listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address();
-  probe.close();
-  await once(probe, 'close');
-  return port;
-}
-
-async function waitFor(description, check, timeoutMs = 10000) {
-  const deadline = Date.now() + timeoutMs;
-  while (!(await check())) {
-    assert.ok(Date.now() < deadline, `timed out waiting for: ${description}`);
-    await sleep(50);
-  }
-}
 
 const redisPort = await freePort();
 const port = await freePort();
 let redis;
 let app;
-let output = '';
-
-async function startRedis() {
-  redis = spawn('redis-server', ['--port', String(redisPort), '--bind', '127.0.0.1', '--save', '', '--appendonly', 'no']);
-  let log = '';
-  redis.stdout.on('data', chunk => { log += chunk; });
-  await once(redis, 'spawn');
-  await waitFor('redis-server', () => log.includes('Ready to accept connections'));
-}
-
-async function stop(child, signal) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = once(child, 'exit');
-  child.kill(signal);
-  await exited;
-}
 
 async function request() {
   const start = performance.now();
@@ -87,15 +50,10 @@ async function expectRedisCounting(label) {
 
 try {
   // Start the app while Redis is down
-  app = spawn(process.execPath, [serverPath], {
-    env: { ...process.env, PORT: String(port), REDIS_URL: '', REDIS_HOST: '127.0.0.1', REDIS_PORT: String(redisPort), REDIS_PASSWORD: '', TRUST_PROXY: '' }
-  });
-  app.stdout.on('data', chunk => { output += chunk; });
-  app.stderr.on('data', chunk => { output += chunk; });
-  await waitFor('app server', () => output.includes('listening on'));
+  app = await startStep6Server(port, redisPort);
   await expectFallback('Redis down at startup', 400, LIMIT);
 
-  await startRedis();
+  redis = await startRedis(redisPort);
   await expectRedisCounting('Redis comes up');
 
   redis.kill('SIGSTOP');
@@ -109,7 +67,7 @@ try {
   const exited = once(app, 'exit');
   app.kill('SIGTERM');
   const [code] = await Promise.race([exited, sleep(8000).then(() => ['timeout'])]);
-  assert.equal(code, 0, `expected a clean shutdown while Redis is down, got ${code}\n${output}`);
+  assert.equal(code, 0, `expected a clean shutdown while Redis is down, got ${code}`);
   console.log('✅ Shuts down cleanly while Redis is down');
 } finally {
   await stop(app, 'SIGKILL');
