@@ -138,3 +138,7 @@ npm test
 This takes about 30 seconds and needs `redis-server` 7 or later on your `PATH`. The tests start their own temporary Redis and never use the one in your `.env`. GitHub Actions runs them on every push to `main` and on every pull request.
 
 To run one test file, use its script from [package.json](package.json), such as `npm run test:step3`.
+
+## Licence
+
+[MIT](LICENSE)

@@ -2,6 +2,7 @@
   "name": "rate-limiter-service",
   "version": "1.0.0",
   "description": "API Rate Limiter implementing various algorithms from scratch up to Redis distributed rate limiting",
+  "license": "MIT",
   "main": "src/server.js",
   "type": "module",
   "scripts": {
