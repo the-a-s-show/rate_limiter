@@ -66,11 +66,22 @@ export async function startRedis(port, extraArgs = []) {
   return child;
 }
 
-/** Starts src/server-step6.js against the Redis on redisPort. */
-export async function startStep6Server(port, redisPort) {
+/** Starts src/server-step6.js against the Redis on redisPort, allowing 20 requests per 10 seconds unless env says otherwise. */
+export async function startStep6Server(port, redisPort, env = {}) {
   const child = spawn(process.execPath, [serverPath], {
-    // Set every Redis variable, so values in .env can't point the server at another Redis
-    env: { ...process.env, PORT: String(port), REDIS_URL: '', REDIS_HOST: '127.0.0.1', REDIS_PORT: String(redisPort), REDIS_PASSWORD: '', TRUST_PROXY: '' }
+    // Set every variable, so values in .env can't change the limit or point the server at another Redis
+    env: {
+      ...process.env,
+      PORT: String(port),
+      REDIS_URL: '',
+      REDIS_HOST: '127.0.0.1',
+      REDIS_PORT: String(redisPort),
+      REDIS_PASSWORD: '',
+      TRUST_PROXY: '',
+      RATE_LIMIT_MAX: '20',
+      RATE_LIMIT_WINDOW_SECONDS: '10',
+      ...env
+    }
   });
   await waitForOutput(child, `server on port ${port}`, 'listening on');
   return child;

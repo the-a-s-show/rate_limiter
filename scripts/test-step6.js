@@ -3,7 +3,7 @@ import Redis from 'ioredis';
 import autocannon from 'autocannon';
 import { freePort, sleep, startRedis, startStep6Server, stop } from './redis-test-helpers.js';
 
-const WINDOW_MS = 10 * 1000; // set in server-step6.js
+const WINDOW_MS = 10 * 1000; // set by startStep6Server
 
 // Counts carry over by a changing weight between windows, so keep each scenario inside a single window
 async function waitForRoomInWindow(neededMs) {
@@ -20,6 +20,7 @@ async function runDistributedTest() {
   let redis;
   let server1;
   let server2;
+  let customServer;
 
   try {
     const redisPort = await freePort();
@@ -107,13 +108,37 @@ async function runDistributedTest() {
     }
 
     console.log(`   ✅ Distributed cluster load test passed successfully!\n`);
+
+    // ----------------------------------------------------
+    // Scenario D: Limit set through the environment
+    // ----------------------------------------------------
+    console.log(`6. Testing RATE_LIMIT_MAX and RATE_LIMIT_WINDOW_SECONDS...`);
+    const customPort = await freePort();
+    customServer = await startStep6Server(customPort, redisPort, { RATE_LIMIT_MAX: '3', RATE_LIMIT_WINDOW_SECONDS: '3600' });
+    const customStatuses = [];
+    for (let i = 0; i < 4; i++) customStatuses.push((await fetch(`http://localhost:${customPort}/limited`)).status);
+    if (customStatuses.join() !== '200,200,200,429') {
+      throw new Error(`Expected 3 requests allowed with RATE_LIMIT_MAX=3, got ${customStatuses}`);
+    }
+    if ((await redis.keys('rl:limited:3600s:*')).length !== 1) {
+      throw new Error(`Expected the count to be stored in Redis with a 3600s window`);
+    }
+
+    for (const name of ['RATE_LIMIT_MAX', 'RATE_LIMIT_WINDOW_SECONDS']) {
+      const error = await startStep6Server(await freePort(), redisPort, { [name]: 'abc' }).then(stop, err => err);
+      if (!error?.message.includes(`${name} must be a positive whole number`)) {
+        throw new Error(`Expected the server to refuse to start with ${name}=abc, got: ${error?.message}`);
+      }
+    }
+    console.log(`   ✅ Custom limit applied, invalid values rejected at startup.\n`);
+
     console.log(`🎉 ALL STEP 6 REDIS DISTRIBUTED RATE LIMITER TESTS PASSED SUCCESSFULLY! 🎉\n`);
   } catch (err) {
     console.error(`❌ Step 6 Test failed:`, err);
     process.exitCode = 1;
   } finally {
     redis?.disconnect();
-    await Promise.all([stop(server1), stop(server2)]);
+    await Promise.all([stop(server1), stop(server2), stop(customServer)]);
     await stop(redisServer);
   }
 }

@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import Redis from 'ioredis';
 import { freePort, sleep, startRedis, startStep6Server, stop, waitFor } from './redis-test-helpers.js';
 
-const LIMIT = 20; // set in server-step6.js
+const LIMIT = 20; // set by startStep6Server
 
 const redisPort = await freePort();
 const port = await freePort();

@@ -92,7 +92,7 @@ Each limiter is ordinary Express middleware, so it also works in an existing app
 
 ### Example servers
 
-Each algorithm has a small server with fixed limits. Run one with, for example, `node src/server-step3.js`.
+Each algorithm has a small server. Run one with, for example, `node src/server-step3.js`.
 
 | File | Limiter | Limit |
 |---|---|---|
@@ -100,15 +100,17 @@ Each algorithm has a small server with fixed limits. Run one with, for example, 
 | `src/server-step3.js` | Fixed window | 10 requests per 10 seconds |
 | `src/server-step4.js` | Sliding window log | 10 requests per 10 seconds |
 | `src/server-step5.js` | Sliding window counter | 10 requests per 10 seconds |
-| `src/server-step6.js` | Redis sliding window counter | 20 requests per 10 seconds |
+| `src/server-step6.js` | Redis sliding window counter | 20 requests per 10 seconds by default |
 
-Steps 2 to 5 don't read `.env`, so set `PORT` and `TRUST_PROXY` in your shell for those.
+The limits in steps 2 to 5 are fixed in the code. Those servers also don't read `.env`, so set `PORT` and `TRUST_PROXY` in your shell for those.
 
 ## Sharing limits with Redis
 
 ```sh
 REDIS_URL=redis://localhost:6379 node src/server-step6.js
 ```
+
+This server uses the same [settings](#configuration) as the default one, but allows 20 requests per 10 seconds unless you set `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW_SECONDS`. Use the same values on every server. It also reads:
 
 | Variable | Default | Purpose |
 |---|---|---|

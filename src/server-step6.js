@@ -1,9 +1,12 @@
 import 'dotenv/config';
 import { createApp } from './app.js';
+import { readPositiveInt } from './config.js';
 import { createRedisSlidingWindowCounter } from './limiters/redisSlidingWindowCounter.js';
 import { createRedisClient, waitForRedis } from './redisClient.js';
 
 const PORT = process.env.PORT || 3000;
+const maxRequests = readPositiveInt('RATE_LIMIT_MAX', 20);
+const windowSizeInSeconds = readPositiveInt('RATE_LIMIT_WINDOW_SECONDS', 10);
 
 const STARTUP_WAIT_MS = 2000;
 
@@ -17,11 +20,10 @@ redis.on('error', (err) => {
   console.error(`[Server PORT ${PORT}] Redis connection error:`, err);
 });
 
-// Configure Redis Sliding Window Counter (Max 20 requests per 10-second window)
 const redisLimiter = createRedisSlidingWindowCounter({
   name: 'limited',
-  windowSizeInSeconds: 10,
-  maxRequests: 20,
+  windowSizeInSeconds,
+  maxRequests,
   redisClient: redis
 });
 
@@ -35,7 +37,7 @@ if (!(await waitForRedis(redis, STARTUP_WAIT_MS))) {
 const server = app.listen(PORT, () => {
   console.log(`Server (Step 6 - Redis Distributed Rate Limiter) listening on http://localhost:${PORT}`);
   console.log(`- GET /unlimited (unprotected)`);
-  console.log(`- GET /limited   (protected by Redis Distributed Limiter: Max 20 req / 10s window)`);
+  console.log(`- GET /limited   (protected by Redis Distributed Limiter: Max ${maxRequests} req / ${windowSizeInSeconds}s per client IP)`);
 });
 
 // Graceful shutdown
